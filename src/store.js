@@ -1,27 +1,37 @@
-// Tiny JSON-file store for published sites.
-// A site maps a short slug to { code, redirectUrl } so admins can republish
-// without changing the public URL. File is written atomically.
+// Postgres-backed store for published sites. Falls back to an in-memory
+// store (dev/test) when DATABASE_URL is not set.
 
-import fs from 'node:fs';
-import path from 'node:path';
+import pg from 'pg';
 import crypto from 'node:crypto';
 
-const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
-const FILE = path.join(DATA_DIR, 'sites.json');
+const { Pool } = pg;
 
-function load() {
-  try {
-    return JSON.parse(fs.readFileSync(FILE, 'utf8'));
-  } catch {
-    return { sites: [] };
-  }
+const DATABASE_URL = process.env.DATABASE_URL || '';
+const hasDb = !!DATABASE_URL;
+
+const pool = hasDb
+  ? new Pool({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false } })
+  : null;
+
+let ready = false;
+async function init() {
+  if (!hasDb || ready) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS sites (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      redirect_url TEXT NOT NULL,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    )
+  `);
+  ready = true;
 }
 
-function save(state) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
-  fs.renameSync(tmp, FILE);
+const mem = [];
+
+function rowToSite(r) {
+  return { id: r.id, code: r.code, redirectUrl: r.redirect_url, createdAt: Number(r.created_at), updatedAt: Number(r.updated_at) };
 }
 
 export function parseGofileCode(input) {
@@ -32,39 +42,62 @@ export function parseGofileCode(input) {
   return bare ? bare[1] : '';
 }
 
-export function listSites() {
-  return load().sites.slice().sort((a, b) => b.createdAt - a.createdAt);
+export async function listSites() {
+  if (!hasDb) return mem.slice().sort((a, b) => b.createdAt - a.createdAt);
+  await init();
+  const { rows } = await pool.query('SELECT * FROM sites ORDER BY created_at DESC');
+  return rows.map(rowToSite);
 }
 
-export function getSite(id) {
-  return load().sites.find((s) => s.id === id) || null;
+export async function getSite(id) {
+  if (!hasDb) return mem.find((s) => s.id === id) || null;
+  await init();
+  const { rows } = await pool.query('SELECT * FROM sites WHERE id = $1', [id]);
+  return rows[0] ? rowToSite(rows[0]) : null;
 }
 
-export function createSite({ code, redirectUrl }) {
-  const state = load();
+export async function createSite({ code, redirectUrl }) {
   const id = crypto.randomBytes(5).toString('base64url');
-  const site = { id, code, redirectUrl, createdAt: Date.now(), updatedAt: Date.now() };
-  state.sites.push(site);
-  save(state);
-  return site;
+  const now = Date.now();
+  if (!hasDb) {
+    const site = { id, code, redirectUrl, createdAt: now, updatedAt: now };
+    mem.push(site);
+    return site;
+  }
+  await init();
+  await pool.query(
+    'INSERT INTO sites (id, code, redirect_url, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)',
+    [id, code, redirectUrl, now],
+  );
+  return { id, code, redirectUrl, createdAt: now, updatedAt: now };
 }
 
-export function updateSite(id, { code, redirectUrl }) {
-  const state = load();
-  const site = state.sites.find((s) => s.id === id);
-  if (!site) return null;
-  if (code != null) site.code = code;
-  if (redirectUrl != null) site.redirectUrl = redirectUrl;
-  site.updatedAt = Date.now();
-  save(state);
-  return site;
+export async function updateSite(id, { code, redirectUrl }) {
+  const now = Date.now();
+  if (!hasDb) {
+    const s = mem.find((x) => x.id === id);
+    if (!s) return null;
+    if (code != null) s.code = code;
+    if (redirectUrl != null) s.redirectUrl = redirectUrl;
+    s.updatedAt = now;
+    return s;
+  }
+  await init();
+  const { rows } = await pool.query(
+    'UPDATE sites SET code = COALESCE($2, code), redirect_url = COALESCE($3, redirect_url), updated_at = $4 WHERE id = $1 RETURNING *',
+    [id, code ?? null, redirectUrl ?? null, now],
+  );
+  return rows[0] ? rowToSite(rows[0]) : null;
 }
 
-export function deleteSite(id) {
-  const state = load();
-  const i = state.sites.findIndex((s) => s.id === id);
-  if (i < 0) return false;
-  state.sites.splice(i, 1);
-  save(state);
-  return true;
+export async function deleteSite(id) {
+  if (!hasDb) {
+    const i = mem.findIndex((s) => s.id === id);
+    if (i < 0) return false;
+    mem.splice(i, 1);
+    return true;
+  }
+  await init();
+  const { rowCount } = await pool.query('DELETE FROM sites WHERE id = $1', [id]);
+  return rowCount > 0;
 }

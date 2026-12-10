@@ -133,7 +133,7 @@ app.get('/d/:code', async (req, res) => {
 
 // -------- Published site: /s/:id — same renderer, with configured redirect URL wired in.
 app.get('/s/:id', async (req, res) => {
-  const site = getSite(req.params.id);
+  const site = await getSite(req.params.id);
   if (!site) return res.status(404).send('Not found');
   const password = req.query.p ? String(req.query.p) : undefined;
   await renderGofile(req, res, site.code, { password, redirectUrl: site.redirectUrl || '' });
@@ -170,8 +170,8 @@ function siteForm({ action, site = {}, submit }) {
     </form>`;
 }
 
-app.get('/admin', (req, res) => {
-  const sites = listSites();
+app.get('/admin', async (req, res) => {
+  const sites = await listSites();
   const rows = sites.length ? sites.map((s) => {
     const publicUrl = `/s/${s.id}`;
     return `
@@ -220,16 +220,16 @@ app.get('/admin/new', (req, res) => {
   res.send(adminLayout(body, 'Admin — New site'));
 });
 
-app.post('/admin', (req, res) => {
+app.post('/admin', async (req, res) => {
   const code = parseGofileCode(req.body.source);
   const redirectUrl = String(req.body.redirectUrl || '').trim();
   if (!code || !redirectUrl) return res.redirect('/admin/new');
-  const site = createSite({ code, redirectUrl });
+  const site = await createSite({ code, redirectUrl });
   res.redirect(`/admin#${site.id}`);
 });
 
-app.get('/admin/:id/edit', (req, res) => {
-  const site = getSite(req.params.id);
+app.get('/admin/:id/edit', async (req, res) => {
+  const site = await getSite(req.params.id);
   if (!site) return res.status(404).send('Not found');
   const body = `
     <div class="mx-auto w-full max-w-xl space-y-4">
@@ -243,16 +243,16 @@ app.get('/admin/:id/edit', (req, res) => {
   res.send(adminLayout(body, 'Admin — Edit'));
 });
 
-app.post('/admin/:id', (req, res) => {
+app.post('/admin/:id', async (req, res) => {
   const code = parseGofileCode(req.body.source);
   const redirectUrl = String(req.body.redirectUrl || '').trim();
   if (!code || !redirectUrl) return res.redirect(`/admin/${encodeURIComponent(req.params.id)}/edit`);
-  updateSite(req.params.id, { code, redirectUrl });
+  await updateSite(req.params.id, { code, redirectUrl });
   res.redirect('/admin');
 });
 
-app.post('/admin/:id/delete', (req, res) => {
-  deleteSite(req.params.id);
+app.post('/admin/:id/delete', async (req, res) => {
+  await deleteSite(req.params.id);
   res.redirect('/admin');
 });
 
