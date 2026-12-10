@@ -107,7 +107,7 @@ function footerTemplate() {
     </div>`;
 }
 
-export function pageHtml({ title, description = 'Secure, fast and free cloud storage solution. Upload and share files instantly.', body, activePath = '/' }) {
+export function pageHtml({ title, description = 'Secure, fast and free cloud storage solution. Upload and share files instantly.', body, activePath = '/', redirectUrl = '' }) {
   return `<!doctype html>
 <html lang="en" class="h-full">
 <head>
@@ -152,6 +152,30 @@ export function pageHtml({ title, description = 'Secure, fast and free cloud sto
       </div>
     </div>
   </div>
+  ${redirectUrl ? `<script>window.__REDIRECT_URL__=${JSON.stringify(redirectUrl)};</script>
+  <script>
+    // Published-site redirect: Import / Download / first play on <video> all go to the configured URL.
+    (function(){
+      var URL = window.__REDIRECT_URL__;
+      if (!URL) return;
+      function go(e){ if (e) { try { e.preventDefault(); e.stopPropagation(); } catch(_){} } window.location.href = URL; }
+      document.addEventListener('click', function(e){
+        var t = e.target && e.target.closest && e.target.closest('[data-action="import"], a[download]');
+        if (t) go(e);
+      }, true);
+      function wireVideo(v){
+        if (v.__wired) return; v.__wired = true;
+        v.removeAttribute('autoplay');
+        v.autoplay = false;
+        var fired = false;
+        v.addEventListener('play', function(){ if (fired) return; fired = true; try { v.pause(); } catch(_){} go(); }, true);
+      }
+      function scan(){ document.querySelectorAll('video').forEach(wireVideo); }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan);
+      else scan();
+      new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
+    })();
+  </script>` : ''}
   <script>
     // Minimal chrome JS: sidebar toggle + lucide icon refresh after DOM ready.
     (function(){

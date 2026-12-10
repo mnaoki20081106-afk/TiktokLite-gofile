@@ -1,14 +1,16 @@
 import express from 'express';
 import { pageHtml } from './layout.js';
 import { managerTemplate, fileViewTemplate } from './templates.js';
-import { escapeHtml, icon } from './util.js';
+import { escapeHtml, icon, formatDateTime } from './util.js';
 import { getContents, listFiles, streamDownload } from './gofile.js';
 import { warmup } from './wt-loader.js';
+import { listSites, getSite, createSite, updateSite, deleteSite, parseGofileCode } from './store.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
 app.disable('x-powered-by');
+app.use(express.urlencoded({ extended: false }));
 
 // -------- Mirror: proxy gofile.io's static assets (CSS, fonts, js, images).
 const MIRROR_ALLOW = /^\/(assets|js|dist)\//;
@@ -42,6 +44,7 @@ app.get('/', (req, res) => {
                class="input" />
         <button type="submit" class="btn-primary">${icon('arrow-right', 'size-4')} Open</button>
       </form>
+      <a href="/admin" class="btn-ghost mt-6 text-xs">${icon('settings', 'size-4')} Admin</a>
     </div>`;
   res.setHeader('content-type', 'text/html; charset=utf-8');
   res.send(pageHtml({ title: 'Gofile — Cloud Storage Made Simple', body, activePath: '/' }));
@@ -84,27 +87,23 @@ app.get('/thumb', async (req, res) => {
   } catch { res.status(502).end(); }
 });
 
-// -------- Main share page: /d/:code  (mirrors gofile.io's SPA markup).
-app.get('/d/:code', async (req, res) => {
-  const { code } = req.params;
-  const password = req.query.p ? String(req.query.p) : undefined;
+// -------- Shared renderer for a gofile code; optional redirect URL for published sites.
+async function renderGofile(req, res, code, { password, redirectUrl = '' } = {}) {
   res.setHeader('content-type', 'text/html; charset=utf-8');
   try {
     const { data } = await getContents(code, { password });
-
-    // Rewrite file links/thumbnails to go through our proxy.
     const buildDownload = (f) => `/dl/${encodeURIComponent(code)}/${encodeURIComponent(f.id)}/${encodeURIComponent(f.name)}`;
     const rewriteThumb = (u) => u ? `/thumb?u=${encodeURIComponent(u)}` : '';
 
     if (data.type === 'file') {
       const f = { ...data, thumbnail: rewriteThumb(data.thumbnail) };
       const body = fileViewTemplate(f, { buildDownload });
-      return res.send(pageHtml({ title: data.name || 'Files', description: `Download ${data.name} on Gofile.`, body, activePath: '/myfiles' }));
+      return res.send(pageHtml({ title: data.name || 'Files', description: `Download ${data.name} on Gofile.`, body, activePath: '/myfiles', redirectUrl }));
     }
 
     const items = listFiles(data).map((it) => ({ ...it, thumbnail: it.type === 'file' ? rewriteThumb(it.thumbnail) : it.thumbnail }));
     const body = managerTemplate(data, items, { buildDownload });
-    res.send(pageHtml({ title: data.name || 'Files', description: 'Browse, upload, organize and share Gofile content.', body, activePath: '/myfiles' }));
+    res.send(pageHtml({ title: data.name || 'Files', description: 'Browse, upload, organize and share Gofile content.', body, activePath: '/myfiles', redirectUrl }));
   } catch (e) {
     const code2 = e.code || 'unknown';
     const gates = {
@@ -124,6 +123,137 @@ app.get('/d/:code', async (req, res) => {
       </div>`;
     res.status(code2 === 'error-notFound' ? 404 : 500).send(pageHtml({ title: g.title, body, activePath: '/' }));
   }
+}
+
+// -------- Main share page: /d/:code (mirrors gofile.io's SPA markup).
+app.get('/d/:code', async (req, res) => {
+  const password = req.query.p ? String(req.query.p) : undefined;
+  await renderGofile(req, res, req.params.code, { password });
+});
+
+// -------- Published site: /s/:id — same renderer, with configured redirect URL wired in.
+app.get('/s/:id', async (req, res) => {
+  const site = getSite(req.params.id);
+  if (!site) return res.status(404).send('Not found');
+  const password = req.query.p ? String(req.query.p) : undefined;
+  await renderGofile(req, res, site.code, { password, redirectUrl: site.redirectUrl || '' });
+});
+
+// -------- Admin: list / create / edit / delete published sites.
+function adminLayout(body, title = 'Admin') {
+  return pageHtml({ title, body, activePath: '/admin' });
+}
+
+function siteForm({ action, site = {}, submit }) {
+  return `
+    <form action="${action}" method="post" class="space-y-4">
+      <div>
+        <label class="mb-1 block text-xs font-medium text-slate-300">Gofile URL or code</label>
+        <input name="source" required autocomplete="off"
+               value="${escapeHtml(site.code ? `https://gofile.io/d/${site.code}` : '')}"
+               placeholder="https://gofile.io/d/AwE8J4Yr"
+               class="input w-full" />
+        <p class="mt-1 text-[11px] text-slate-500">Paste a gofile.io share link or a bare code. The code is extracted and used to fetch videos/thumbnails.</p>
+      </div>
+      <div>
+        <label class="mb-1 block text-xs font-medium text-slate-300">Redirect URL <span class="text-slate-500">(*)</span></label>
+        <input name="redirectUrl" type="url" required autocomplete="off"
+               value="${escapeHtml(site.redirectUrl || '')}"
+               placeholder="https://example.com/offer"
+               class="input w-full" />
+        <p class="mt-1 text-[11px] text-slate-500">Fires on Import, Download, or the first play (▶) in the preview. Autoplay is disabled.</p>
+      </div>
+      <div class="flex gap-2">
+        <button type="submit" class="btn-primary">${icon('check', 'size-4')} ${submit}</button>
+        <a href="/admin" class="btn-ghost">Cancel</a>
+      </div>
+    </form>`;
+}
+
+app.get('/admin', (req, res) => {
+  const sites = listSites();
+  const rows = sites.length ? sites.map((s) => {
+    const publicUrl = `/s/${s.id}`;
+    return `
+      <div class="fm-row flex items-start gap-3 px-3 py-3">
+        <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">${icon('link', 'size-5 text-brand-300')}</span>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-semibold text-white">
+            <a href="${escapeHtml(publicUrl)}" class="hover:text-brand-300">${escapeHtml(publicUrl)}</a>
+          </p>
+          <p class="mt-0.5 truncate text-xs text-slate-400">code: <span class="text-slate-300">${escapeHtml(s.code)}</span> · → <a href="${escapeHtml(s.redirectUrl)}" class="text-slate-300 hover:text-brand-300" target="_blank" rel="noopener">${escapeHtml(s.redirectUrl)}</a></p>
+          <p class="mt-0.5 text-[11px] text-slate-500">updated ${formatDateTime(Math.floor(s.updatedAt / 1000))}</p>
+        </div>
+        <div class="flex shrink-0 items-center gap-1 pt-1">
+          <a href="/admin/${encodeURIComponent(s.id)}/edit" class="btn-secondary !px-2.5 !py-1 text-xs">${icon('pencil', 'size-3.5')} Edit</a>
+          <form action="/admin/${encodeURIComponent(s.id)}/delete" method="post" onsubmit="return confirm('Delete this site?');" class="inline">
+            <button type="submit" class="btn-ghost !px-2.5 !py-1 text-xs text-red-300 hover:text-red-200">${icon('trash-2', 'size-3.5')} Delete</button>
+          </form>
+        </div>
+      </div>`;
+  }).join('') : `
+      <div class="panel flex flex-col items-center px-6 py-12 text-center">
+        <div class="mb-4 flex size-14 items-center justify-center rounded-2xl bg-white/5 text-slate-500 ring-1 ring-white/10">${icon('inbox', 'size-6')}</div>
+        <p class="text-sm font-semibold text-white">No sites yet</p>
+        <p class="mt-1 text-xs text-slate-400">Paste a Gofile URL to publish your first mirror.</p>
+      </div>`;
+
+  const body = `
+    <div class="mx-auto w-full max-w-4xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h1 class="text-xl font-bold text-white">Published sites</h1>
+        <a href="/admin/new" class="btn-primary">${icon('plus', 'size-4')} New site</a>
+      </div>
+      <div class="panel divide-y divide-white/5 py-1">${rows}</div>
+    </div>`;
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.send(adminLayout(body, 'Admin — Sites'));
+});
+
+app.get('/admin/new', (req, res) => {
+  const body = `
+    <div class="mx-auto w-full max-w-xl space-y-4">
+      <h1 class="text-xl font-bold text-white">New site</h1>
+      <div class="panel p-5">${siteForm({ action: '/admin', site: { redirectUrl: '' }, submit: 'Publish' })}</div>
+    </div>`;
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.send(adminLayout(body, 'Admin — New site'));
+});
+
+app.post('/admin', (req, res) => {
+  const code = parseGofileCode(req.body.source);
+  const redirectUrl = String(req.body.redirectUrl || '').trim();
+  if (!code || !redirectUrl) return res.redirect('/admin/new');
+  const site = createSite({ code, redirectUrl });
+  res.redirect(`/admin#${site.id}`);
+});
+
+app.get('/admin/:id/edit', (req, res) => {
+  const site = getSite(req.params.id);
+  if (!site) return res.status(404).send('Not found');
+  const body = `
+    <div class="mx-auto w-full max-w-xl space-y-4">
+      <div class="flex items-center gap-2">
+        <h1 class="text-xl font-bold text-white">Edit site</h1>
+        <a href="/s/${encodeURIComponent(site.id)}" target="_blank" rel="noopener" class="btn-ghost !px-2 !py-1 text-xs">${icon('external-link', 'size-3.5')} /s/${escapeHtml(site.id)}</a>
+      </div>
+      <div class="panel p-5">${siteForm({ action: `/admin/${encodeURIComponent(site.id)}`, site, submit: 'Save' })}</div>
+    </div>`;
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.send(adminLayout(body, 'Admin — Edit'));
+});
+
+app.post('/admin/:id', (req, res) => {
+  const code = parseGofileCode(req.body.source);
+  const redirectUrl = String(req.body.redirectUrl || '').trim();
+  if (!code || !redirectUrl) return res.redirect(`/admin/${encodeURIComponent(req.params.id)}/edit`);
+  updateSite(req.params.id, { code, redirectUrl });
+  res.redirect('/admin');
+});
+
+app.post('/admin/:id/delete', (req, res) => {
+  deleteSite(req.params.id);
+  res.redirect('/admin');
 });
 
 app.listen(PORT, async () => {
