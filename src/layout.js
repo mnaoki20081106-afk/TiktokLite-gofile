@@ -108,29 +108,52 @@ function footerTemplate() {
     </div>`;
 }
 
-export function pageHtml({ title, description = 'Secure, fast and free cloud storage solution. Upload and share files instantly.', body, activePath = '/', redirectUrl = '', assetBase = '/mirror' }) {
+export function pageHtml({
+  title,
+  description = 'Secure, fast and free cloud storage solution. Upload and share files instantly.',
+  body,
+  activePath = '/',
+  redirectUrl = '',
+  assetBase = '/mirror',
+  ogp = null,
+}) {
   const a = assetBase.replace(/\/+$/, '');
+  const pageTitle = ogp ? `${ogp.name} · Gofile` : title;
+  const ogDescription = ogp ? ogp.description : description;
+  const ogUrl = ogp ? `https://gofile.io/d/${ogp.code}` : '';
+  const ogImage = 'https://gofile.io/assets/img/logo-small-og.png';
   return `<!doctype html>
 <html lang="en" class="h-full">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(title)}</title>
-  <meta name="description" content="${escapeHtml(description)}" />
+  <meta name="description" content="${escapeHtml(ogDescription)}" />
   <meta name="robots" content="noindex" />
   <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#162036" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Gofile" />
-  <meta property="og:title" content="${escapeHtml(title)}" />
-  <meta property="og:description" content="${escapeHtml(description)}" />
-  <meta property="og:image" content="${a}/assets/img/logo-small-og.png" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="${escapeHtml(pageTitle)}" />
+  <meta property="og:description" content="${escapeHtml(ogDescription)}" />
+  ${ogUrl ? `<meta property="og:url" content="${escapeHtml(ogUrl)}" />` : ''}
+  <meta property="og:image" content="${ogImage}" />
+  <meta property="og:image:width" content="300" />
+  <meta property="og:image:height" content="300" />
+  <meta property="og:image:alt" content="Gofile logo" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:site" content="@Gofile_io" />
+  <meta name="twitter:title" content="${escapeHtml(pageTitle)}" />
+  <meta name="twitter:description" content="${escapeHtml(ogDescription)}" />
+  <meta name="twitter:image" content="${ogImage}" />
+  ${ogUrl ? `<link rel="canonical" href="${escapeHtml(ogUrl)}" />` : ''}
   <link rel="icon" type="image/png" sizes="16x16" href="${a}/assets/img/favicon16.png" />
   <link rel="icon" type="image/png" sizes="32x32" href="${a}/assets/img/favicon32.png" />
   <link rel="icon" type="image/png" sizes="96x96" href="${a}/assets/img/favicon96.png" />
   <link rel="preload" href="${a}/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="${a}/assets/css/app.css" />
   <script src="${a}/assets/vendor/lucide.min.js" defer></script>
+  <title>${escapeHtml(pageTitle)}</title>
 </head>
 <body class="h-full bg-surface-base font-sans text-slate-200 antialiased">
   <a href="#page" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white">Skip to content</a>

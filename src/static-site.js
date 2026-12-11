@@ -19,22 +19,24 @@ export async function buildStaticSite(site) {
   const opts = { buildDownload, staticMode: true, redirectUrl: site.redirectUrl };
 
   let body;
-  let title;
+  const name = data.name || (data.type === 'file' ? 'File' : 'Files');
+  const n = Number(data.childrenCount ?? 0);
+  const description = data.type === 'file'
+    ? `1 file shared with Gofile`
+    : `${n} file${n === 1 ? '' : 's'} shared with Gofile`;
   if (data.type === 'file') {
-    title = data.name || 'File';
     body = fileViewTemplate(data, opts);
   } else {
-    title = data.name || 'Files';
     const items = listFiles(data);
     body = managerTemplate(data, items, opts);
   }
 
   return pageHtml({
-    title,
-    description: `${title} on Gofile.`,
+    title: name,
     body,
     activePath: '/myfiles',
     assetBase: ASSET_BASE,
+    ogp: { name, description, code: site.code },
   });
 }
 

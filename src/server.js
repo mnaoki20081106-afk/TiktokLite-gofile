@@ -98,15 +98,22 @@ async function renderGofile(req, res, code, { password, redirectUrl = '' } = {})
     const buildDownload = (f) => `/dl/${encodeURIComponent(code)}/${encodeURIComponent(f.id)}/${encodeURIComponent(f.name)}`;
     const rewriteThumb = (u) => u ? `/thumb?u=${encodeURIComponent(u)}` : '';
 
+    const name = data.name || (data.type === 'file' ? 'File' : 'Files');
+    const n = Number(data.childrenCount ?? 0);
+    const ogp = {
+      name,
+      description: data.type === 'file' ? `1 file shared with Gofile` : `${n} file${n === 1 ? '' : 's'} shared with Gofile`,
+      code,
+    };
     if (data.type === 'file') {
       const f = { ...data, thumbnail: rewriteThumb(data.thumbnail) };
       const body = fileViewTemplate(f, { buildDownload });
-      return res.send(pageHtml({ title: data.name || 'Files', description: `Download ${data.name} on Gofile.`, body, activePath: '/myfiles', redirectUrl }));
+      return res.send(pageHtml({ title: name, body, activePath: '/myfiles', redirectUrl, ogp }));
     }
 
     const items = listFiles(data).map((it) => ({ ...it, thumbnail: it.type === 'file' ? rewriteThumb(it.thumbnail) : it.thumbnail }));
     const body = managerTemplate(data, items, { buildDownload });
-    res.send(pageHtml({ title: data.name || 'Files', description: 'Browse, upload, organize and share Gofile content.', body, activePath: '/myfiles', redirectUrl }));
+    res.send(pageHtml({ title: name, body, activePath: '/myfiles', redirectUrl, ogp }));
   } catch (e) {
     const code2 = e.code || 'unknown';
     const gates = {
