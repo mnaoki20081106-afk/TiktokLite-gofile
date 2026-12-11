@@ -189,10 +189,34 @@ export function reportFooterTemplate() {
     </div>`;
 }
 
+function renderDescription(text) {
+  const parts = String(text).split(/(https?:\/\/[^\s]+)/g);
+  const encoded = parts.map((part, i) => {
+    if (i % 2 === 1) {
+      const href = part.replace(/"/g, '%22');
+      return `<a target="_blank" rel="nofollow noopener noreferrer ugc" href="${href}">${escapeHtml(part)}</a>`;
+    }
+    return escapeHtml(part);
+  }).join('');
+  return encoded.split(/\n\s*\n/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
+}
+
+export function descriptionTemplate(description) {
+  if (!description || !String(description).trim()) return '';
+  return `
+    <section id="fm-description" class="panel relative px-4 py-3 sm:px-5">
+      <div id="fm-description-body" class="md-desc relative max-h-56 overflow-hidden text-sm leading-relaxed text-slate-300">
+        ${renderDescription(description)}
+      </div>
+      <div class="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-surface-raised to-transparent"></div>
+    </section>`;
+}
+
 export function managerTemplate(folder, items, { buildDownload, staticMode = false, redirectUrl = '' } = {}) {
   return `
-    <div class="mx-auto w-full max-w-6xl space-y-3">
+    <div id="fm-root" class="mx-auto w-full max-w-6xl space-y-3">
       <div id="fm-header">${folderHeaderTemplate(folder)}</div>
+      ${descriptionTemplate(folder.description)}
       <div class="sticky top-16 z-20">
         <div id="fm-toolbar" class="panel px-2 py-1.5 shadow-lg shadow-black/20">${toolbarTemplate()}</div>
       </div>
