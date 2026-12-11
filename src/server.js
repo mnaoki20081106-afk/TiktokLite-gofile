@@ -5,12 +5,15 @@ import { escapeHtml, icon, formatDateTime } from './util.js';
 import { getContents, listFiles, streamDownload } from './gofile.js';
 import { warmup } from './wt-loader.js';
 import { listSites, getSite, createSite, updateSite, deleteSite, parseGofileCode } from './store.js';
+import { writeStaticSite, deleteStaticSite } from './static-site.js';
+import path from 'node:path';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
 app.disable('x-powered-by');
 app.use(express.urlencoded({ extended: false }));
+app.use('/sites', express.static(path.resolve('public/sites'), { extensions: ['html'], fallthrough: true }));
 
 // -------- Mirror: proxy gofile.io's static assets (CSS, fonts, js, images).
 const MIRROR_ALLOW = /^\/(assets|js|dist)\//;
@@ -173,18 +176,22 @@ function siteForm({ action, site = {}, submit }) {
 app.get('/admin', async (req, res) => {
   const sites = await listSites();
   const rows = sites.length ? sites.map((s) => {
-    const publicUrl = `/s/${s.id}`;
+    const staticUrl = `/sites/${s.id}/`;
+    const ssrUrl = `/s/${s.id}`;
     return `
       <div class="fm-row flex items-start gap-3 px-3 py-3">
         <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">${icon('link', 'size-5 text-brand-300')}</span>
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm font-semibold text-white">
-            <a href="${escapeHtml(publicUrl)}" class="hover:text-brand-300">${escapeHtml(publicUrl)}</a>
+            <a href="${escapeHtml(staticUrl)}" target="_blank" rel="noopener" class="hover:text-brand-300">${escapeHtml(staticUrl)}</a>
           </p>
           <p class="mt-0.5 truncate text-xs text-slate-400">code: <span class="text-slate-300">${escapeHtml(s.code)}</span> · → <a href="${escapeHtml(s.redirectUrl)}" class="text-slate-300 hover:text-brand-300" target="_blank" rel="noopener">${escapeHtml(s.redirectUrl)}</a></p>
-          <p class="mt-0.5 text-[11px] text-slate-500">updated ${formatDateTime(Math.floor(s.updatedAt / 1000))}</p>
+          <p class="mt-0.5 text-[11px] text-slate-500">updated ${formatDateTime(Math.floor(s.updatedAt / 1000))} · <a href="${escapeHtml(ssrUrl)}" target="_blank" rel="noopener" class="text-slate-500 hover:text-slate-300">SSR preview</a></p>
         </div>
         <div class="flex shrink-0 items-center gap-1 pt-1">
+          <form action="/admin/${encodeURIComponent(s.id)}/republish" method="post" class="inline">
+            <button type="submit" class="btn-ghost !px-2.5 !py-1 text-xs" title="Regenerate static">${icon('refresh-cw', 'size-3.5')}</button>
+          </form>
           <a href="/admin/${encodeURIComponent(s.id)}/edit" class="btn-secondary !px-2.5 !py-1 text-xs">${icon('pencil', 'size-3.5')} Edit</a>
           <form action="/admin/${encodeURIComponent(s.id)}/delete" method="post" onsubmit="return confirm('Delete this site?');" class="inline">
             <button type="submit" class="btn-ghost !px-2.5 !py-1 text-xs text-red-300 hover:text-red-200">${icon('trash-2', 'size-3.5')} Delete</button>
@@ -225,6 +232,8 @@ app.post('/admin', async (req, res) => {
   const redirectUrl = String(req.body.redirectUrl || '').trim();
   if (!code || !redirectUrl) return res.redirect('/admin/new');
   const site = await createSite({ code, redirectUrl });
+  try { await writeStaticSite(site); }
+  catch (e) { console.error('[publish]', e); }
   res.redirect(`/admin#${site.id}`);
 });
 
@@ -247,12 +256,26 @@ app.post('/admin/:id', async (req, res) => {
   const code = parseGofileCode(req.body.source);
   const redirectUrl = String(req.body.redirectUrl || '').trim();
   if (!code || !redirectUrl) return res.redirect(`/admin/${encodeURIComponent(req.params.id)}/edit`);
-  await updateSite(req.params.id, { code, redirectUrl });
+  const site = await updateSite(req.params.id, { code, redirectUrl });
+  if (site) {
+    try { await writeStaticSite(site); }
+    catch (e) { console.error('[publish]', e); }
+  }
+  res.redirect('/admin');
+});
+
+app.post('/admin/:id/republish', async (req, res) => {
+  const site = await getSite(req.params.id);
+  if (site) {
+    try { await writeStaticSite(site); }
+    catch (e) { console.error('[publish]', e); }
+  }
   res.redirect('/admin');
 });
 
 app.post('/admin/:id/delete', async (req, res) => {
   await deleteSite(req.params.id);
+  try { await deleteStaticSite(req.params.id); } catch {}
   res.redirect('/admin');
 });
 

@@ -25,12 +25,13 @@ function navLink({ path, label, icon: iconName }, activePath) {
     </a>`;
 }
 
-function sidebarTemplate(activePath) {
+function sidebarTemplate(activePath, assetBase = '/mirror') {
+  const a = assetBase.replace(/\/+$/, '');
   return `
     <div class="flex h-full flex-col gap-5 overflow-y-auto overscroll-y-contain p-4">
       <div class="flex items-center gap-2.5 px-1 pt-1 lg:group-data-[collapsed=true]/sidebar:justify-center lg:group-data-[collapsed=true]/sidebar:px-0">
         <a href="/" class="flex min-w-0 items-center gap-2.5" aria-label="Gofile home">
-          <img src="/mirror/assets/img/logo-small-70.png" alt="" width="70" height="48"
+          <img src="${a}/assets/img/logo-small-70.png" alt="" width="70" height="48"
                class="h-9 w-auto shrink-0 lg:group-data-[collapsed=true]/sidebar:h-6" />
           <span class="truncate text-xl font-bold text-white lg:group-data-[collapsed=true]/sidebar:hidden">Gofile</span>
         </a>
@@ -107,7 +108,8 @@ function footerTemplate() {
     </div>`;
 }
 
-export function pageHtml({ title, description = 'Secure, fast and free cloud storage solution. Upload and share files instantly.', body, activePath = '/', redirectUrl = '' }) {
+export function pageHtml({ title, description = 'Secure, fast and free cloud storage solution. Upload and share files instantly.', body, activePath = '/', redirectUrl = '', assetBase = '/mirror' }) {
+  const a = assetBase.replace(/\/+$/, '');
   return `<!doctype html>
 <html lang="en" class="h-full">
 <head>
@@ -122,13 +124,13 @@ export function pageHtml({ title, description = 'Secure, fast and free cloud sto
   <meta property="og:site_name" content="Gofile" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
-  <meta property="og:image" content="/mirror/assets/img/logo-small-og.png" />
-  <link rel="icon" type="image/png" sizes="16x16" href="/mirror/assets/img/favicon16.png" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/mirror/assets/img/favicon32.png" />
-  <link rel="icon" type="image/png" sizes="96x96" href="/mirror/assets/img/favicon96.png" />
-  <link rel="preload" href="/mirror/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="/mirror/assets/css/app.css" />
-  <script src="/mirror/assets/vendor/lucide.min.js" defer></script>
+  <meta property="og:image" content="${a}/assets/img/logo-small-og.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="${a}/assets/img/favicon16.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="${a}/assets/img/favicon32.png" />
+  <link rel="icon" type="image/png" sizes="96x96" href="${a}/assets/img/favicon96.png" />
+  <link rel="preload" href="${a}/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="${a}/assets/css/app.css" />
+  <script src="${a}/assets/vendor/lucide.min.js" defer></script>
 </head>
 <body class="h-full bg-surface-base font-sans text-slate-200 antialiased">
   <a href="#page" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-lg focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white">Skip to content</a>
@@ -137,7 +139,7 @@ export function pageHtml({ title, description = 'Secure, fast and free cloud sto
       <div id="sidebar-overlay" class="pointer-events-none fixed inset-0 z-40 bg-surface-base/70 opacity-0 lg:hidden"></div>
       <aside id="sidebar" data-collapsed="false"
              class="group/sidebar fixed inset-y-0 left-0 z-50 flex w-72 -translate-x-full flex-col border-r border-white/10 bg-surface-raised lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:translate-x-0 lg:data-[collapsed=true]:w-[4.5rem]">
-        ${sidebarTemplate(activePath)}
+        ${sidebarTemplate(activePath, assetBase)}
       </aside>
       <div class="flex min-h-dvh min-w-0 flex-1 flex-col">
         <header id="app-header" class="sticky top-0 z-30 border-b border-white/10 bg-surface-base">

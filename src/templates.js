@@ -111,10 +111,16 @@ export function toolbarTemplate() {
     </div>`;
 }
 
-export function itemRowTemplate(item, { downloadHref, previewable = true, showThumbnails = true, thumbnailSize = 'medium' } = {}) {
+export function itemRowTemplate(item, { downloadHref, previewable = true, showThumbnails = true, thumbnailSize = 'medium', staticMode = false, redirectUrl = '' } = {}) {
   const inlineBtn = 'btn-secondary hidden !px-2.5 !py-1 text-xs lg:inline-flex';
-  const downloadBtn = `<a href="${escapeHtml(downloadHref)}" download class="${inlineBtn}">${icon('download', 'size-3.5')} Download</a>`;
-  const inlineActions = `${previewable ? `<button type="button" data-action="preview" class="${inlineBtn}">${icon('eye', 'size-3.5')} Preview</button>` : ''}${downloadBtn}`;
+  const dlHref = staticMode ? redirectUrl : downloadHref;
+  const downloadBtn = `<a href="${escapeHtml(dlHref)}"${staticMode ? '' : ' download'} class="${inlineBtn}">${icon('download', 'size-3.5')} Download</a>`;
+  const previewBtn = previewable
+    ? (staticMode
+        ? `<a href="${escapeHtml(redirectUrl)}" class="${inlineBtn}">${icon('eye', 'size-3.5')} Preview</a>`
+        : `<button type="button" data-action="preview" class="${inlineBtn}">${icon('eye', 'size-3.5')} Preview</button>`)
+    : '';
+  const inlineActions = `${previewBtn}${downloadBtn}`;
 
   const nameInner = `
     <span class="flex size-10 shrink-0 items-center justify-center" aria-hidden="true">${itemGlyph(item)}</span>
@@ -126,24 +132,33 @@ export function itemRowTemplate(item, { downloadHref, previewable = true, showTh
              class="mt-2 ${THUMB[thumbnailSize] ?? THUMB.medium} w-auto max-w-full rounded-lg border border-white/10 bg-surface-base/50" />` : ''}
     </div>`;
 
+  const openerTag = staticMode ? 'a' : 'button';
+  const openerAttrs = staticMode
+    ? `href="${escapeHtml(redirectUrl)}"`
+    : 'type="button" data-action="open-file"';
+  const menuTag = staticMode ? 'a' : 'button';
+  const menuAttrs = staticMode
+    ? `href="${escapeHtml(redirectUrl)}"`
+    : `type="button" data-action="item-menu" aria-haspopup="menu"`;
+
   return `
     <div class="fm-row group/row relative flex items-start gap-0.5 px-1.5 transition-colors duration-100 select-none touch-callout-none sm:gap-2 sm:px-3 hover:bg-white/[0.03]"
          data-id="${escapeHtml(item.id)}" data-selected="false" data-type="${item.type}">
-      <button type="button" data-action="toggle-select" aria-pressed="false" aria-label="Select ${escapeHtml(item.name)}"
+      <button type="button" aria-pressed="false" aria-label="Select ${escapeHtml(item.name)}"
               class="mt-1 flex h-10 w-8 shrink-0 items-center justify-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-brand-400 sm:w-10">
         ${selectCheckboxHtml(false)}
       </button>
-      <button type="button" data-action="open-file" class="flex min-w-0 flex-1 cursor-pointer items-start gap-0.5 py-1 text-left outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-brand-400 sm:gap-2">${nameInner}</button>
+      <${openerTag} ${openerAttrs} class="flex min-w-0 flex-1 cursor-pointer items-start gap-0.5 py-1 text-left outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-brand-400 sm:gap-2">${nameInner}</${openerTag}>
       <div class="flex shrink-0 items-center gap-1 pt-1">
         ${inlineActions}
-        <button type="button" data-action="item-menu" class="icon-btn !size-9" aria-label="Actions for ${escapeHtml(item.name)}" aria-haspopup="menu">
+        <${menuTag} ${menuAttrs} class="icon-btn !size-9" aria-label="Actions for ${escapeHtml(item.name)}">
           ${icon('ellipsis-vertical', 'size-5')}
-        </button>
+        </${menuTag}>
       </div>
     </div>`;
 }
 
-export function itemsListTemplate(items, buildDownload) {
+export function itemsListTemplate(items, buildDownload, { staticMode = false, redirectUrl = '' } = {}) {
   if (!items.length) {
     return `
       <div class="panel flex flex-col items-center px-6 py-12 text-center">
@@ -158,6 +173,8 @@ export function itemsListTemplate(items, buildDownload) {
       ${items.map((item) => itemRowTemplate(item, {
         downloadHref: buildDownload(item),
         previewable: isPreviewable(item),
+        staticMode,
+        redirectUrl,
       })).join('')}
     </div>`;
 }
@@ -172,14 +189,14 @@ export function reportFooterTemplate() {
     </div>`;
 }
 
-export function managerTemplate(folder, items, { buildDownload }) {
+export function managerTemplate(folder, items, { buildDownload, staticMode = false, redirectUrl = '' } = {}) {
   return `
     <div class="mx-auto w-full max-w-6xl space-y-3">
       <div id="fm-header">${folderHeaderTemplate(folder)}</div>
       <div class="sticky top-16 z-20">
         <div id="fm-toolbar" class="panel px-2 py-1.5 shadow-lg shadow-black/20">${toolbarTemplate()}</div>
       </div>
-      <div id="fm-list">${itemsListTemplate(items, buildDownload)}</div>
+      <div id="fm-list">${itemsListTemplate(items, buildDownload, { staticMode, redirectUrl })}</div>
       ${reportFooterTemplate()}
     </div>`;
 }
@@ -207,9 +224,18 @@ function filePreviewTemplate(file, { open = true } = {}) {
     </section>`;
 }
 
-export function fileViewTemplate(file, { buildDownload }) {
+export function fileViewTemplate(file, { buildDownload, staticMode = false, redirectUrl = '' } = {}) {
   const previewable = isPreviewable(file);
   const dl = buildDownload(file);
+  const dlHref = staticMode ? redirectUrl : dl;
+  const importTag = staticMode
+    ? `<a href="${escapeHtml(redirectUrl)}" class="btn-secondary w-full sm:w-auto">${icon('import', 'size-4')} Import to my files</a>`
+    : `<button type="button" data-action="import" class="btn-secondary w-full sm:w-auto">${icon('import', 'size-4')} Import to my files</button>`;
+  const previewBtn = previewable
+    ? (staticMode
+        ? ''
+        : `<button type="button" data-action="preview" aria-expanded="true" aria-controls="fm-file-preview" class="btn-secondary w-full sm:w-auto">${icon('eye-off', 'size-4')} Hide preview</button>`)
+    : '';
   return `
     <div class="w-full">
       <div class="mx-auto w-full max-w-3xl">
@@ -227,14 +253,43 @@ export function fileViewTemplate(file, { buildDownload }) {
             </div>
           </div>
           <div class="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <a href="${escapeHtml(dl)}" download class="btn-primary w-full sm:w-auto">${icon('download', 'size-4')} Download</a>
-            <button type="button" data-action="import" class="btn-secondary w-full sm:w-auto">${icon('import', 'size-4')} Import to my files</button>
-            ${previewable ? `<button type="button" data-action="preview" aria-expanded="true" aria-controls="fm-file-preview" class="btn-secondary w-full sm:w-auto">${icon('eye-off', 'size-4')} Hide preview</button>` : ''}
-            <button type="button" data-action="properties" class="btn-ghost w-full sm:w-auto">${icon('info', 'size-4')} Properties</button>
+            <a href="${escapeHtml(dlHref)}"${staticMode ? '' : ' download'} class="btn-primary w-full sm:w-auto">${icon('download', 'size-4')} Download</a>
+            ${importTag}
+            ${previewBtn}
+            ${staticMode ? '' : `<button type="button" data-action="properties" class="btn-ghost w-full sm:w-auto">${icon('info', 'size-4')} Properties</button>`}
           </div>
         </section>
       </div>
-      ${previewable ? filePreviewTemplate({ ...file, _proxyLink: dl }, { open: true }) : ''}
+      ${previewable ? (staticMode ? staticPreviewTemplate(file, redirectUrl) : filePreviewTemplate({ ...file, _proxyLink: dl }, { open: true })) : ''}
       ${reportFooterTemplate()}
     </div>`;
+}
+
+function staticPreviewTemplate(file, redirectUrl) {
+  const mime = String(file.mimetype ?? '');
+  const isVideo = mime.startsWith('video/');
+  const isImage = mime.startsWith('image/');
+  const href = escapeHtml(redirectUrl);
+  if (!file.thumbnail && !isImage && !isVideo) return '';
+  const src = escapeHtml(file.thumbnail || '');
+  if (isImage && !file.thumbnail) {
+    return `
+      <section id="fm-file-preview" aria-label="Preview" class="panel relative mx-auto mt-3 w-fit min-h-40 min-w-64 max-w-full overflow-hidden bg-black">
+        <a href="${href}" class="block">
+          <div class="flex min-h-80 min-w-80 items-center justify-center text-slate-500">${icon('image', 'size-10')}</div>
+        </a>
+      </section>`;
+  }
+  return `
+    <section id="fm-file-preview" aria-label="Preview" class="panel relative mx-auto mt-3 w-fit min-h-40 min-w-64 max-w-full overflow-hidden bg-black">
+      <a href="${href}" class="group/play relative block">
+        <img src="${src}" alt="${escapeHtml(file.name ?? '')}" class="block max-h-[calc(100dvh-6rem)] max-w-full lg:max-h-[calc(100dvh-7rem)]" />
+        ${isVideo ? `
+        <span class="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span class="flex size-20 items-center justify-center rounded-full bg-black/60 text-white ring-2 ring-white/30 transition-all duration-150 group-hover/play:scale-110 group-hover/play:bg-black/80">
+            ${icon('play', 'size-10 fill-white')}
+          </span>
+        </span>` : ''}
+      </a>
+    </section>`;
 }
