@@ -45,7 +45,7 @@ export async function writeStaticSite(site) {
   const dir = path.join(SITES_DIR, site.id);
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'index.html'), html, 'utf8');
-  return { dir, publicPath: `/sites/${site.id}/` };
+  return { dir, publicPath: `/sites/${site.id}/`, html };
 }
 
 export async function deleteStaticSite(id) {

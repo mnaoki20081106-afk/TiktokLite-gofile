@@ -6,7 +6,16 @@ import { getContents, listFiles, streamDownload } from './gofile.js';
 import { warmup } from './wt-loader.js';
 import { listSites, getSite, createSite, updateSite, deleteSite, parseGofileCode } from './store.js';
 import { writeStaticSite, deleteStaticSite } from './static-site.js';
+import { publishToPages, deleteFromPages, pagesUrl, isConfigured as pagesConfigured } from './publisher.js';
 import path from 'node:path';
+
+async function publishSite(site) {
+  try {
+    const { html } = await writeStaticSite(site);
+    try { await publishToPages(site.id, html); }
+    catch (e) { console.error('[pages-push]', e.message); }
+  } catch (e) { console.error('[publish]', e); }
+}
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -182,18 +191,19 @@ function siteForm({ action, site = {}, submit }) {
 
 app.get('/admin', async (req, res) => {
   const sites = await listSites();
+  const pagesOk = pagesConfigured();
   const rows = sites.length ? sites.map((s) => {
-    const staticUrl = `/sites/${s.id}/`;
+    const liveUrl = pagesOk ? pagesUrl(s.id) : `/sites/${s.id}/`;
     const ssrUrl = `/s/${s.id}`;
     return `
       <div class="fm-row flex items-start gap-3 px-3 py-3">
         <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">${icon('link', 'size-5 text-brand-300')}</span>
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm font-semibold text-white">
-            <a href="${escapeHtml(staticUrl)}" target="_blank" rel="noopener" class="hover:text-brand-300">${escapeHtml(staticUrl)}</a>
+            <a href="${escapeHtml(liveUrl)}" target="_blank" rel="noopener" class="hover:text-brand-300">${escapeHtml(liveUrl)}</a>
           </p>
           <p class="mt-0.5 truncate text-xs text-slate-400">code: <span class="text-slate-300">${escapeHtml(s.code)}</span> · → <a href="${escapeHtml(s.redirectUrl)}" class="text-slate-300 hover:text-brand-300" target="_blank" rel="noopener">${escapeHtml(s.redirectUrl)}</a></p>
-          <p class="mt-0.5 text-[11px] text-slate-500">updated ${formatDateTime(Math.floor(s.updatedAt / 1000))} · <a href="${escapeHtml(ssrUrl)}" target="_blank" rel="noopener" class="text-slate-500 hover:text-slate-300">SSR preview</a></p>
+          <p class="mt-0.5 text-[11px] text-slate-500">updated ${formatDateTime(Math.floor(s.updatedAt / 1000))} · <a href="/sites/${encodeURIComponent(s.id)}/" target="_blank" rel="noopener" class="text-slate-500 hover:text-slate-300">local</a> · <a href="${escapeHtml(ssrUrl)}" target="_blank" rel="noopener" class="text-slate-500 hover:text-slate-300">SSR</a></p>
         </div>
         <div class="flex shrink-0 items-center gap-1 pt-1">
           <form action="/admin/${encodeURIComponent(s.id)}/republish" method="post" class="inline">
@@ -212,12 +222,16 @@ app.get('/admin', async (req, res) => {
         <p class="mt-1 text-xs text-slate-400">Paste a Gofile URL to publish your first mirror.</p>
       </div>`;
 
+  const banner = pagesOk
+    ? `<div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">Public hosting: GitHub Pages (no sleep, instant).</div>`
+    : `<div class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">GITHUB_TOKEN not set — sites are served locally and will cold-start when idle. Set the env var on Render to push to GitHub Pages.</div>`;
   const body = `
     <div class="mx-auto w-full max-w-4xl space-y-4">
       <div class="flex items-center justify-between">
         <h1 class="text-xl font-bold text-white">Published sites</h1>
         <a href="/admin/new" class="btn-primary">${icon('plus', 'size-4')} New site</a>
       </div>
+      ${banner}
       <div class="panel divide-y divide-white/5 py-1">${rows}</div>
     </div>`;
   res.setHeader('content-type', 'text/html; charset=utf-8');
@@ -239,8 +253,7 @@ app.post('/admin', async (req, res) => {
   const redirectUrl = String(req.body.redirectUrl || '').trim();
   if (!code || !redirectUrl) return res.redirect('/admin/new');
   const site = await createSite({ code, redirectUrl });
-  try { await writeStaticSite(site); }
-  catch (e) { console.error('[publish]', e); }
+  await publishSite(site);
   res.redirect(`/admin#${site.id}`);
 });
 
@@ -264,25 +277,20 @@ app.post('/admin/:id', async (req, res) => {
   const redirectUrl = String(req.body.redirectUrl || '').trim();
   if (!code || !redirectUrl) return res.redirect(`/admin/${encodeURIComponent(req.params.id)}/edit`);
   const site = await updateSite(req.params.id, { code, redirectUrl });
-  if (site) {
-    try { await writeStaticSite(site); }
-    catch (e) { console.error('[publish]', e); }
-  }
+  if (site) await publishSite(site);
   res.redirect('/admin');
 });
 
 app.post('/admin/:id/republish', async (req, res) => {
   const site = await getSite(req.params.id);
-  if (site) {
-    try { await writeStaticSite(site); }
-    catch (e) { console.error('[publish]', e); }
-  }
+  if (site) await publishSite(site);
   res.redirect('/admin');
 });
 
 app.post('/admin/:id/delete', async (req, res) => {
   await deleteSite(req.params.id);
   try { await deleteStaticSite(req.params.id); } catch {}
+  try { await deleteFromPages(req.params.id); } catch (e) { console.error('[pages-delete]', e.message); }
   res.redirect('/admin');
 });
 
